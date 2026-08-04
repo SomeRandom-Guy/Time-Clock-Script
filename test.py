@@ -23,10 +23,69 @@ The ID list will contain the list of valid employee IDs, and the employee names.
 '''
 
 from datetime import datetime
-from getpass import getpass
+import sqlite3
 import sys
 import termios
 import tty
+import hashlib
+
+class EmployeeDatabase:
+    def __init__(self, db_file):
+        self.conn = sqlite3.connect(db_file)
+        self.cursor = self.conn.cursor()
+
+    def create_tables(self):
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS employees (
+                id_hash TEXT PRIMARY KEY,
+                first_name TEXT NOT NULL,
+                last_name TEXT NOT NULL,
+                status TEXT DEFAULT 'OUT'
+            )
+        """)
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS timestamps (
+                id INTEGER PRIMARY KEY,
+                timestamp DATETIME NOT NULL,
+                status TEXT NOT NULL,
+                employee_id_hash TEXT,
+                FOREIGN KEY (employee_id_hash) REFERENCES employees (id_hash)
+            )
+        """)
+        self.conn.commit()
+
+    def hash_id(self, employee_id):
+        return hashlib.sha256(str(employee_id).encode()).hexdigest()
+
+    def add_employee(self, employee_id, name, status):
+        hashed_id = self.hash_id(employee_id)
+        self.cursor.execute("INSERT INTO employees (id_hash, first_name, last_name, status) VALUES (?, ?, ?, ?)", (hashed_id, name.split()[0], name.split()[1], status))
+        self.conn.commit()
+
+    def authenticate(self, employee_id):
+        if employee_id is str:  # If employee_id is a string, hash it
+            hashed_id = self.hash_id(employee_id)
+        # If employee_id is already an integer, use it directly
+        else:
+            hashed_id = employee_id
+        self.cursor.execute("SELECT first_name, last_name FROM employees WHERE id_hash=? AND status='IN'", (hashed_id,))
+        result = self.cursor.fetchone()
+        return [hashed_id, f"{result[0]} {result[1]}"] if result else None
+
+    def update_status(self, employee_id, status):
+        if employee_id is str:  # If employee_id is a string, hash it
+            hashed_id = self.hash_id(employee_id)
+        # If employee_id is already an integer, use it directly
+        else:
+            hashed_id = employee_id
+        self.cursor.execute("UPDATE employees SET status=? WHERE id_hash=?", (status, hashed_id))
+        self.conn.commit()
+
+    def log_timestamp(self, employee_id, timestamp, status):
+        hashed_id = self.hash_id(employee_id)
+        self.cursor.execute("INSERT INTO timestamps (employee_id_hash, timestamp, status) VALUES (?, ?, ?)", (hashed_id, timestamp, status))
+        self.conn.commit()
+
 
 #write to log accepts any string
 def write_to_log(msg):
@@ -45,6 +104,7 @@ def date_set(current_date, input=None):
         print(f"Date changed to: {current_date.strftime("%m-%d-%Y")}")
         write_to_log(f"Date changed to: {current_date.strftime("%m-%d-%Y")}")
 
+# Read a hidden ID (for authentication purposes)
 def read_hidden_id(first_digit):
     chars = [first_digit]
 
@@ -62,7 +122,7 @@ def read_hidden_id(first_digit):
         elif ch.isdigit():
             chars.append(ch)
 
-
+# Get a single character from stdin
 def getch():
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
@@ -73,8 +133,36 @@ def getch():
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
     return ch
 
-def main():
+# Hash an employee ID
+def hash_id(employee_id):
+    return hashlib.sha256(
+        employee_id.encode()
+    ).hexdigest()
 
+# Authenticate an employee
+def authenticate(employee_id):
+    hashed_id = hash_id(employee_id)
+
+    conn = sqlite3.connect("employees.db")
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT name FROM employees WHERE id_hash=? AND active=1",
+        (hashed_id,)
+    )
+
+    result = cursor.fetchone()
+
+    conn.close()
+
+    if result:
+        return result[0]
+    return None
+
+def main():
+    db_file = "employees.db"
+    employee_db = EmployeeDatabase(db_file)
+    employee_db.create_tables()
     current_date = datetime.now()
 
     write_to_log(f"Program launched on: {current_date.strftime("%m-%d-%Y %I:%M:%S %p")}")
@@ -94,6 +182,22 @@ def main():
                 exit()
             elif ch == 'h':
                 print("Help information goes here.")
+            elif ch == 'a':
+                print("Add new employee.")
+                # Here you would typically call a function to add a new employee
+            elif ch == 'l':
+                print("List all employees.")
+                # Here you would typically call a function to list all employees
+            elif ch == 'r':
+                print("Remove employee.")
+                # Here you would typically call a function to remove an employee
+            elif ch == 's':
+                print("Search employee.")
+                # Here you would typically call a function to search for an employee
+            elif ch == 't':
+                print("View today's logs.")
+                # Here you would typically call a function to view today's logs
+    
         if ch.isdigit():
             # Dont echo digits
             input_msg = read_hidden_id(ch)
@@ -101,47 +205,64 @@ def main():
             try:
                 # Sanitize input
                 if input_msg.isdigit() and int(input_msg) > 0 and len(input_msg) == 10: # Check if the input is a valid integer, greater than 0 and 10 digits
-                    input_msg = int(input_msg)
+                    
+                    hashed_id = hash_id(int(input_msg)) # hash ID 
+                    hashed_id, employee_name = employee_db.authenticate(hashed_id)
+                    print(f"Authenticated employee: {employee_name}")
+                    status = employee_db.cursor.execute("SELECT status FROM employees WHERE id_hash=?", (hashed_id,)).fetchone()
+                    if status[0] == 'OUT':
+                        status = "IN"
+                    else:
+                        status = "OUT"
+                    #input_msg = int(input_msg)
+                    employee_db.update_status(hashed_id, status)
+
+                    # Log timestamp
+                    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    employee_db.log_timestamp(hashed_id, timestamp, status)
+                    '''
                     # Check if the input ID is in the list of valid IDs
                     # The ID file has the format of "ID firstname lastname"
-                    with open("ids.txt", "r") as f:
-                        file_ids = [line.strip() for line in f] 
-                        ids = [line.split()[0] for line in file_ids]
-                        names = [line.split()[1] + " " + line.split()[2] for line in file_ids]
-                        status = [line.split()[3] for line in file_ids]
+                     # with open("ids.txt", "r") as f:
+                    #      file_ids = [line.strip() for line in f] 
+                   #     ids = [line.split()[0] for line in file_ids]
+                   #     names = [line.split()[1] + " " + line.split()[2] for line in file_ids]
+                   #     status = [line.split()[3] for line in file_ids]
 
-                    if str(input_msg) in ids:
-                        # Get the corresponding info for the ID, then log the event in the format: ID, Name, Date, Time (12-hour format), Status
-                        status_temp = status[ids.index(str(input_msg))]
-                        current_time = datetime.now().strftime("%m-%d-%Y %I:%M:%S %p")
-                        name = names[ids.index(str(input_msg))]
+                    #if str(input_msg) in ids:
+                    #    # Get the corresponding info for the ID, then log the event in the format: ID, Name, Date, Time (12-hour format), Status
+                    #    status_temp = status[ids.index(str(input_msg))]
+                    #    current_time = datetime.now().strftime("%m-%d-%Y %I:%M:%S %p")
+                    #    name = names[ids.index(str(input_msg))]
 
                         # update status of employee that just punched in (C = Clock in, L = Clock out)
-                        if status_temp == "IN":
-                            status_temp = "OUT"
-                        else:
-                            status_temp = "IN"
+                    #    if status_temp == "IN":
+                    #        status_temp = "OUT"
+                    #    else:
+                    #        status_temp = "IN"
 
                         # update the user changing the message based on employee status
-                        if status_temp == "IN":
-                            print(f"Punch Accepted - {name} has clocked in.")
-                        else:
-                            print(f"Punch Accepted - {name} has clocked out.")
+                    #    if status_temp == "IN":
+                    #    if status_temp == "IN":
+                    #        print(f"Punch Accepted - {name} has clocked in.")
+                    #    else:
+                    #        print(f"Punch Accepted - {name} has clocked out.")
 
                         #update the status in the status list
-                        status[ids.index(str(input_msg))] = status_temp
+                     #   status[ids.index(str(input_msg))] = status_temp
 
                         # Write employee data back to the file
-                        with open("ids.txt", "w") as f:
-                            for i, id in enumerate(ids):
-                                f.write(f"{id} {names[i]} {status[i]}\n")
+                     #   with open("ids.txt", "w") as f:
+                    #        for i, id in enumerate(ids):
+                    #            f.write(f"{id} {names[i]} {status[i]}\n")
 
                         # Write the log entry to the log file, changing the status value to a readable string format
-                        status_text = "Clocked in" if status_temp == "IN" else "Clocked out"
-                        write_to_log(f"Time Punch: ID: {input_msg}, Name: {name}, Time: {current_time}, Status: {status_text}")
+                    #    status_text = "Clocked in" if status_temp == "IN" else "Clocked out"
+                    #    write_to_log(f"Time Punch: ID: {input_msg}, Name: {name}, Time: {current_time}, Status: {status_text}")
                         
-                    else:
-                        print("Invalid Employee ID, please try again.")
+                    #else:
+                    #    print("Invalid Employee ID, please try again.")'''
+
             except Exception as e:
                     print(f"An error occurred: {e}")
 
