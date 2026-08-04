@@ -47,8 +47,7 @@ class EmployeeDatabase: # A class to manage the employee database
             CREATE TABLE IF NOT EXISTS timestamps (
                 id INTEGER PRIMARY KEY,
                 timestamp DATETIME NOT NULL,
-                status TEXT NOT NULL,
-                employee_id_hash TEXT,
+                message TEXT NOT NULL,
                 FOREIGN KEY (employee_id_hash) REFERENCES employees (id_hash)
             )
         """)
