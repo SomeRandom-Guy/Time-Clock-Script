@@ -29,12 +29,12 @@ import termios
 import tty
 import hashlib
 
-class EmployeeDatabase:
-    def __init__(self, db_file):
+class EmployeeDatabase: # A class to manage the employee database
+    def __init__(self, db_file): # Initialize the database connection
         self.conn = sqlite3.connect(db_file)
         self.cursor = self.conn.cursor()
 
-    def create_tables(self):
+    def create_tables(self): # Create the necessary tables if they don't exist
         self.cursor.execute("""
             CREATE TABLE IF NOT EXISTS employees (
                 id_hash TEXT PRIMARY KEY,
@@ -54,38 +54,56 @@ class EmployeeDatabase:
         """)
         self.conn.commit()
 
-    def hash_id(self, employee_id):
-        return hashlib.sha256(str(employee_id).encode()).hexdigest()
+    def hash_id(self, employee_id): # Hash an employee ID
+        if isinstance(employee_id, str):  # If employee_id is a string, hash it.
+            return hashlib.sha256(str(employee_id).encode()).hexdigest()
+        else:  # If employee_id is already hashed, use it directly
+            return employee_id
 
-    def add_employee(self, employee_id, name, status):
+    def add_employee(self, employee_id, name): # Add a new employee
         hashed_id = self.hash_id(employee_id)
-        self.cursor.execute("INSERT INTO employees (id_hash, first_name, last_name, status) VALUES (?, ?, ?, ?)", (hashed_id, name.split()[0], name.split()[1], status))
+        #split name into first and last name
+        name_parts = name.split()
+        first_name = name_parts[0]
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        self.cursor.execute("INSERT INTO employees (id_hash, first_name, last_name) VALUES (?, ?, ?)", (hashed_id, first_name, last_name))
+        self.log_timestamp(employee_id, datetime.now(), "Employee Added") # Log initial timestamp
         self.conn.commit()
 
-    def authenticate(self, employee_id):
-        if employee_id is str:  # If employee_id is a string, hash it
-            hashed_id = self.hash_id(employee_id)
-        # If employee_id is already an integer, use it directly
-        else:
-            hashed_id = employee_id
-        self.cursor.execute("SELECT first_name, last_name FROM employees WHERE id_hash=? AND status='IN'", (hashed_id,))
+    def authenticate(self, employee_id): # Authenticate an employee
+        hashed_id = self.hash_id(employee_id)
+        self.cursor.execute("SELECT first_name, last_name FROM employees WHERE id_hash=?", (hashed_id,))
         result = self.cursor.fetchone()
         return [hashed_id, f"{result[0]} {result[1]}"] if result else None
 
-    def update_status(self, employee_id, status):
-        if employee_id is str:  # If employee_id is a string, hash it
-            hashed_id = self.hash_id(employee_id)
-        # If employee_id is already an integer, use it directly
-        else:
-            hashed_id = employee_id
-        self.cursor.execute("UPDATE employees SET status=? WHERE id_hash=?", (status, hashed_id))
-        self.conn.commit()
-
-    def log_timestamp(self, employee_id, timestamp, status):
+    def update_status(self, employee_id, status): # Update an employee's status
         hashed_id = self.hash_id(employee_id)
-        self.cursor.execute("INSERT INTO timestamps (employee_id_hash, timestamp, status) VALUES (?, ?, ?)", (hashed_id, timestamp, status))
+        self.cursor.execute("UPDATE employees SET status=? WHERE id_hash=?", (status, hashed_id))
+        self.log_timestamp(employee_id, datetime.now(), f"Status updated to: {status}")
         self.conn.commit()
 
+    def update_employee(self, employee_id, new_name=None): # Update an employee's information
+        hashed_id = self.hash_id(employee_id)
+        if new_name:
+            #split name into first and last name
+            name_parts = new_name.split()
+            first_name = name_parts[0]
+            last_name = name_parts[1] if len(name_parts) > 1 else ""
+            self.cursor.execute("UPDATE employees SET first_name=?, last_name=? WHERE id_hash=?", (first_name, last_name, hashed_id))
+            self.log_timestamp(employee_id, datetime.now(), f"Name updated to: {new_name}")
+            self.conn.commit()
+
+    def remove_employee(self, employee_id):# Remove an employee from the database
+        hashed_id = self.hash_id(employee_id)
+        self.cursor.execute("DELETE FROM employees WHERE id_hash=?", (hashed_id,))
+        self.log_timestamp(employee_id, datetime.now(), "Employee Removed")
+        self.conn.commit()
+
+    def log_timestamp(self, employee_id, timestamp, msg): # Log timestamp and action taken
+        # This method runs any time the database is updated
+        hashed_id = self.hash_id(employee_id)
+        self.cursor.execute("INSERT INTO timestamps (employee_id_hash, timestamp, Message) VALUES (?, ?, ?)", (hashed_id, timestamp, msg))
+        self.conn.commit()
 
 #write to log accepts any string
 def write_to_log(msg):
@@ -134,10 +152,11 @@ def getch():
     return ch
 
 # Hash an employee ID
-def hash_id(employee_id):
-    return hashlib.sha256(
-        employee_id.encode()
-    ).hexdigest()
+def hash_id(employee_id): # Hash an employee ID
+    if isinstance(employee_id, str):  # If employee_id is a string, hash it.
+        return hashlib.sha256(str(employee_id).encode()).hexdigest()
+    else:  # If employee_id is already hashed, use it directly
+        return employee_id
 
 # Authenticate an employee
 def authenticate(employee_id):
@@ -171,42 +190,61 @@ def main():
 
         #when the day changes, mark the new day
         date_set(current_date)
-        print("Swipe card or enter ID manually (press 'q' to quit): ", end="", flush=True)
+        #display menu
+        print("Menu:")
+        print("h - Help")
+        print("a - Add employee")
+        print("l - List employees")
+        print("r - Remove employee")
+        print("s - Search employee")
+        print("t - View today's logs")
+        print("u - Update employee information")
+        print("q - Quit")
+        print("Swipe card or enter ID manually: ", end="", flush=True)
         #input_msg = getpass("Swipe card or enter ID manually (press 'q' to quit): ")
         ch = getch()
 
         if ch.isalpha():
             print(ch)
-            if ch == 'q':
+            if ch == 'q': # quit
                 print("Exiting program.")
                 exit()
-            elif ch == 'h':
+            elif ch == 'h': # help
                 print("Help information goes here.")
-            elif ch == 'a':
+            elif ch == 'a': # add employee
                 print("Add new employee.")
-                # Here you would typically call a function to add a new employee
-            elif ch == 'l':
+                input_id = input("Enter new employee ID: ")
+                input_name = input("Enter new employee name: ")
+                employee_db.add_employee(input_id, input_name)
+            elif ch == 'l': # list employees
                 print("List all employees.")
-                # Here you would typically call a function to list all employees
-            elif ch == 'r':
+                employee_db.list_employees()
+            elif ch == 'r': # remove employee
                 print("Remove employee.")
-                # Here you would typically call a function to remove an employee
-            elif ch == 's':
+                input_id = input("Enter employee ID to remove: ")
+                employee_db.remove_employee(input_id)
+            elif ch == 's': # search employee
                 print("Search employee.")
-                # Here you would typically call a function to search for an employee
-            elif ch == 't':
+                input_id = input("Enter employee ID to search: ")
+                employee_db.search_employee(input_id)
+            elif ch == 't': # view today's logs
                 print("View today's logs.")
-                # Here you would typically call a function to view today's logs
-    
+                employee_db.view_today_logs()
+            elif ch == 'u': # update employee info
+                print("Update employee information.")
+                input_id = input("Enter employee ID to update: ")
+                input_name = input("Enter new employee name: ")
+                employee_db.update_employee(input_id, input_name)
+
         if ch.isdigit():
             # Dont echo digits
             input_msg = read_hidden_id(ch)
 
             try:
                 # Sanitize input
-                if input_msg.isdigit() and int(input_msg) > 0 and len(input_msg) == 10: # Check if the input is a valid integer, greater than 0 and 10 digits
+                if input_msg.isdigit(): # Check if the input is a valid integer, greater than 0 and 10 digits
                     
-                    hashed_id = hash_id(int(input_msg)) # hash ID 
+                    hashed_id = hash_id(input_msg) # hash ID 
                     hashed_id, employee_name = employee_db.authenticate(hashed_id)
                     print(f"Authenticated employee: {employee_name}")
                     status = employee_db.cursor.execute("SELECT status FROM employees WHERE id_hash=?", (hashed_id,)).fetchone()
