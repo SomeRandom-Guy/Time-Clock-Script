@@ -32,7 +32,13 @@ class Database:
         self.cursor.execute("SELECT * FROM employees WHERE id=?", (employee_id,))
         return self.cursor.fetchone()
 
-    def update_status(self, employee_id, status):
+    def update_status(self, employee_id, status=None):
+        if status is None:
+            self.cursor.execute("SELECT status FROM employees WHERE id=?", (employee_id,))
+            result = self.cursor.fetchone()
+            if result:
+                current_status = result[0]
+                status = "IN" if current_status == "OUT" else "OUT"
         self.cursor.execute("UPDATE employees SET status=? WHERE id=?", (status, employee_id))
         self.conn.commit()
 
@@ -40,5 +46,12 @@ class Database:
         self.cursor.execute("INSERT INTO timestamps (employee_id, timestamp, status) VALUES (?, ?, ?)", (employee_id, timestamp, status))
         self.conn.commit()
 
+    def authenticate(self, employee_id):
+        self.cursor.execute("SELECT name FROM employees WHERE id=?", (employee_id,))
+        result = self.cursor.fetchone()
+        if result:
+            return result[0]  # Return the employee's name
+        else:
+            return None
     def close(self):
         self.conn.close()

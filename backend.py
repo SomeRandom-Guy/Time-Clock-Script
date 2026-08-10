@@ -30,7 +30,6 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import serialization, hashes
-import sys
 from database import Database as db
 
 class Backend:
@@ -46,7 +45,7 @@ class Backend:
         #initilize the database object using database.py and create the tables if they don't exist. Also generate the PEM files for encryption.
         self.db = db.Database(db_file)
         self.db.create_tables()
-        self.generate_pem_file()  # Generate the PEM files for encryption
+        self.generate_pem_files()  # Generate the PEM files for encryption
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server_socket.bind(('localhost', 12345))
         self.server_socket.listen(5)
@@ -58,39 +57,7 @@ class Backend:
             print(f"Connected to {address}")
             client_handler = threading.Thread(target=self.handle_client, args=(client_socket,))
             client_handler.start()
-    
-        try:
-            data = client_socket.recv(1024).decode() #data arrives encrypted, so we need to decrypt it before processing
-            key_str, encrypted_id_str = data.split(" ")
 
-            print(f"Received key: {key_str}")  # Print the received key for debugging
-            print(f"Received encrypted ID: {encrypted_id_str}")  # Print the received encrypted ID for debugging
-            key = key_str.encode()
-            encrypted_id = encrypted_id_str.encode()
-
-            cipher_suite = Fernet(key)
-            decrypted_id = cipher_suite.decrypt(encrypted_id).decode()
-
-            employee_name = employee_db.authenticate(decrypted_id)
-            if employee_name:
-                status = employee_db.cursor.execute("SELECT status FROM employees WHERE id_hash=?", (employee_db.hash_id(decrypted_id),)).fetchone()
-                if status[0] == 'OUT':
-                    new_status = "IN"
-                else:
-                    new_status = "OUT"
-                employee_db.update_status(decrypted_id, new_status)
-
-                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                employee_db.log_timestamp(decrypted_id, timestamp, new_status)
-
-                response = f"Punch Accepted - {employee_name} has clocked {new_status.lower()}."
-            else:
-                response = "Invalid Employee ID, please try again."
-
-            client_socket.sendall(response.encode())
-        except Exception as e:
-            error_msg = f"An error occurred while processing the request: {e}"
-            client_socket.sendall(error_msg.encode())
     def handle_client(self, client_socket):
         while True:
             encrypted_message = client_socket.recv(1024)
@@ -104,7 +71,35 @@ class Backend:
             client_socket.sendall(encrypted_response)
         client_socket.close()
 
-    def generate_pem_file():
+    def decrypt_message(self, encrypted_message):
+        # Load the server's private key
+        with open('private_key.pem', 'rb') as f:
+            private_key = serialization.load_pem_private_key(
+                f.read(),
+                password=None,
+                backend=default_backend()
+            )
+
+        # Split the encrypted message into the encrypted key and the encrypted data
+        encrypted_key, encrypted_data = encrypted_message.split(b' ', 1)
+
+        # Decrypt the encryption key using the server's private key
+        decrypted_key = private_key.decrypt(
+            encrypted_key,
+            padding.OAEP(
+                mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                algorithm=hashes.SHA256(),
+                label=None
+            )
+        )
+
+        # Decrypt the data using the decrypted key
+        cipher_suite = Fernet(decrypted_key)
+        decrypted_data = cipher_suite.decrypt(encrypted_data)
+
+        return decrypted_data.decode()
+    
+    def generate_pem_files():
         # Create a new RSA key pair
         key = rsa.generate_private_key(
             public_exponent=65537,
