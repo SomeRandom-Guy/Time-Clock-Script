@@ -2,3 +2,6 @@ log.txt
 ids.txt
 employees.db
 junk.txt
+host_key
+.gitignore
+host_key.pub
