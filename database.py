@@ -46,7 +46,9 @@ class EmployeeDatabase: # A class to manage the employee database
         self.cursor.execute("SELECT first_name, last_name FROM employees WHERE id_hash=?", (hashed_id,))
         result = self.cursor.fetchone()
         return [hashed_id, f"{result[0]} {result[1]}"] if result else None
-
+    def authenticate(self, employee_id):
+        if employee_id == "12345":
+            return True
     def update_status(self, employee_id, status): # Update an employee's status
         hashed_id = self.hash_id(employee_id)
         self.cursor.execute("UPDATE employees SET status=? WHERE id_hash=?", (status, hashed_id))

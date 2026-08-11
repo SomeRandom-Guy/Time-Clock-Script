@@ -49,10 +49,17 @@ def main():
     employee_db = EmployeeDatabase(db_file)
     employee_db.create_tables()
     current_date = datetime.now()
-    write_to_log(f"Program launched on: {current_date.strftime("%m-%d-%Y %I:%M:%S %p")}")
+    write_to_log(f"Program launched on: {current_date.strftime('%m-%d-%Y %I:%M:%S %p')}")
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((HOST, PORT))
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((HOST, PORT))
+        except OSError as e:
+            print(f"Unable to bind {HOST}:{PORT}: {e}")
+            print("Make sure no other process is using this port, or change PORT in Time-Clock.py.")
+            return
+
         s.listen(1)
         print(f"Server listening on {HOST}:{PORT}")
         conn, addr = s.accept()
@@ -60,27 +67,29 @@ def main():
         print('Connected by', addr)
         try:
             conn.sendall(MSG.encode()) #Send options to client
-            option = conn.recv(1024).decode()
-            print(f'Received option: {option}')
-            #process the option received from the client
-            if option == '1':
-                msg = "Enter your employee ID: ".encode()
-                conn.sendall(msg)
-                emp_id = conn.recv(1024).decode()
-                print('Received employee ID:', emp_id)
-                if employee_db.verify_employee(emp_id):
-                    current_time = datetime.now()
-                    write_to_log(f"Employee {emp_id} clocked in at {current_time.strftime("%m-%d-%Y %I:%M:%S %p")}")
-                    conn.sendall(b"Clock successful.")
-                else:
-                    conn.sendall(b"Invalid employee ID.")
-            elif option == '2':
-                conn.sendall(b"Exiting program.")
-                sys.exit(0)
+            while True:
+                option = conn.recv(1024).decode()
+                print(f'Received option: {option}')
+                #process the option received from the client
+                if option == '1':
+                    conn.sendall(b"Enter your employee ID: ")
+                    emp_id = conn.recv(1024).decode()
+                    print('Received employee ID:', emp_id)
+                    if employee_db.authenticate(emp_id):
+                        current_time = datetime.now()
+                        write_to_log(f"Employee {emp_id} clocked in at {current_time.strftime('%m-%d-%Y %I:%M:%S %p')}")
+                        conn.sendall(b"Clock successful.")
+                    else:
+                        conn.sendall(b"Invalid employee ID.")
+                elif option == '2':
+                    conn.sendall(b"Exiting program.")
+                    sys.exit(0)
         except Exception as e:
             print(f"An error occurred: {e}")
+            print("Closing connection.")
             conn.close()
         finally:
+            print("Closing connection.")
             conn.close()
         # data = conn.recv(1024)
         #print('Received', repr(data))

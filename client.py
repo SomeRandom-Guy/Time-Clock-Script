@@ -9,18 +9,21 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         options = s.recv(1024).decode()
         while True:
             print(options)
-            input = input("Enter your option: ")
-            s.sendall(input.encode())
-            if input == '1':
+            str = input("Enter your option: ")
+            s.sendall(str.encode())
+            if str == '1':
                 print(s.recv(1024).decode())
-                s.sendall(input("Enter your employee ID: ").encode())
+                str = input()
+                s.sendall(str.encode())
                 print(s.recv(1024).decode())
                 #print('Received', repr(data))
-            elif input == '2':
+            elif str == '2':
                 print(s.recv(1024).decode())
                 break
     except Exception as e:
         print(f"An error occurred: {e}")
+        print("Closing connection.")
         s.close()
     finally:
+        print("Closing connection.")
         s.close()
