@@ -53,5 +53,6 @@ class Database:
             return result[0]  # Return the employee's name
         else:
             return None
+
     def close(self):
         self.conn.close()

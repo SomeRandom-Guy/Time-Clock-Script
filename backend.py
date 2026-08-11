@@ -30,7 +30,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import serialization, hashes
-from database import Database as db
+from database import Database
 
 class Backend:
     def __init__(self, db_file=None):
@@ -43,7 +43,7 @@ class Backend:
             db_file = 'database.db'
 
         #initilize the database object using database.py and create the tables if they don't exist. Also generate the PEM files for encryption.
-        self.db = db.Database(db_file)
+        self.db = Database(db_file)
         self.db.create_tables()
         self.generate_pem_files()  # Generate the PEM files for encryption
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -99,7 +99,7 @@ class Backend:
 
         return decrypted_data.decode()
     
-    def generate_pem_files():
+    def generate_pem_files(self):
         # Create a new RSA key pair
         key = rsa.generate_private_key(
             public_exponent=65537,
@@ -142,3 +142,7 @@ class Backend:
 
         # Print a message to indicate that the PEM files have been generated
         print('PEM files generated successfully.')
+
+if __name__ == "__main__":
+    backend = Backend()
+    backend.start_listener()

@@ -5,30 +5,19 @@ import socket
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization, hashes
 import pathlib
+#import 
 
-def process_employee_id(employee_id):
-    # Load the server's public key
-    with open('server_public_key.pem', 'rb') as f:
-        server_public_key = serialization.load_pem_public_key(
-            f.read(),
-            password=None,
-        )
+def process_input(user_input, public_key):
 
-    key = Fernet.generate_key()
-    cipher_suite = Fernet(key)
-
-    # Encrypt the employee ID
-    encrypted_id = cipher_suite.encrypt(employee_id.encode())
-
-    # Encrypt the encryption key using the server's public key
-    encrypted_key = server_public_key.encrypt(
-        key,
+    # encrypt user input using server public key
+    encrypted_msg = public_key.encrypt(
+        user_input.encode(),
         padding.OAEP(
             mgf=padding.MGF1(algorithm=hashes.SHA256()),
             algorithm=hashes.SHA256(),
-            label=None
-        )
-    )
+            label=None 
+        ))
+    
 
     # Send the encrypted ID and key to the server via socket
     client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -58,10 +47,10 @@ def create_gui():
     label = tk.Label(window, text="Enter Employee ID:")
     label.pack()
 
-    employee_id = tk.Entry(window)
-    employee_id.pack()
+    user_input = tk.Entry(window)
+    user_input.pack()
 
-    button = tk.Button(window, text="Submit", command=lambda: process_employee_id(employee_id.get()))
+    button = tk.Button(window, text="Submit", command=lambda: process_input(user_input.get(),))
     button.pack()
 
     def on_closing():
@@ -75,9 +64,7 @@ def create_gui():
 def initialize_frontend():
     public_key = get_public_key()
     print(public_key)
-    create_gui()
-
-
+    create_gui(public_key)
     
 if __name__ == "__main__":
     initialize_frontend()
